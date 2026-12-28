@@ -66,6 +66,16 @@ impl PadState {
         right_y: 0.0,
     };
 
+    /// The directions that are held, on the cross and both sticks, a bit each.
+    pub(crate) fn directions(&self) -> u32 {
+        let axis = |v: f32, low: u32| if v < 0.0 { low } else if v > 0.0 { low << 1 } else { 0 };
+        self.buttons & (UP | DOWN | LEFT | RIGHT)
+            | axis(self.left_x, 1 << 16)
+            | axis(self.left_y, 1 << 18)
+            | axis(self.right_x, 1 << 20)
+            | axis(self.right_y, 1 << 22)
+    }
+
     /// Whether anything on the pad is pressed or held off its rest.
     pub(crate) fn pressed(&self) -> bool {
         self.buttons != 0

@@ -96,6 +96,8 @@ struct Reader {
     keys: Kept,
     /// Something of ours had the input in the frame before.
     out: bool,
+    /// The directions the keys held in the frame before.
+    key_directions: u32,
     /// The next frame shows every press since this one, not only the last.
     every_press: bool,
 }
@@ -119,6 +121,7 @@ impl Reader {
             buttons: Kept::default(),
             keys: Kept::default(),
             out: false,
+            key_directions: 0,
             every_press: false,
         }
     }
@@ -207,6 +210,8 @@ pub(crate) fn next() -> Keys {
         None if reader.pad_used => PadState::REST,
         None => fallback(keyboard),
     };
+    let directions = typed.directions();
+    menumouse::on_keys(directions, std::mem::replace(&mut reader.key_directions, directions));
     if !pad.pressed() && (!keyboard.is_empty() || typed.pressed()) {
         note_input(LastInput::KeyboardMouse);
     }

@@ -109,6 +109,14 @@ pub(super) fn cancel() {
     lock(&UI).sync(UiMode::None);
 }
 
+/// A new direction from the keys ([`crate::pad::PadState::directions`]) takes the map from the mouse. A key that only presses a button acts where the
+/// mouse points.
+pub(super) fn on_keys(directions: u32, before: u32) {
+    if directions & !before != 0 {
+        on_pad_activity();
+    }
+}
+
 /// Real host gamepad input arrived: yield the map cursor back to the controller
 /// immediately so a resting Windows cursor never blocks gamepad map navigation.
 pub(super) fn on_pad_activity() {
@@ -471,6 +479,27 @@ pub(super) fn pad(mode: UiMode, buttons_held: u32) -> PadState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stick_and_the_cross_are_directions_and_a_button_is_none() {
+        use crate::pad::{A, UP};
+        let held = |buttons, left_x| PadState { buttons, left_x, ..Default::default() }.directions();
+        assert_eq!(held(A, 0.0), 0);
+        assert_eq!(held(A | UP, 0.0), UP);
+        assert!(held(0, -1.0) != 0 && held(0, -1.0) != held(0, 1.0));
+    }
+
+    #[test]
+    fn a_key_takes_the_map_only_with_a_new_direction() {
+        use crate::pad::{DOWN, UP};
+        set_map_cursor_active(true);
+        on_keys(0, DOWN);
+        on_keys(DOWN, DOWN);
+        assert!(map_cursor_active(), "one that is let go, and one that was held before");
+        on_keys(DOWN | UP, DOWN);
+        assert!(!map_cursor_active());
+        cancel();
+    }
 
     #[test]
     fn a_poll_before_the_map_receives_button_up_must_not_lose_the_click() {
