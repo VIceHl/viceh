@@ -21,10 +21,10 @@ pub fn has_the_window() -> bool {
     HAS.load(Relaxed)
 }
 
-/// Tells it of the frame that is shown next, in the list that draws it: `picture` without the interface, in `state`, `size` large.
-/// The answer has to be there until the card is through with the list.
-pub fn tag(list: &ID3D12GraphicsCommandList, picture: &ID3D12Resource, state: D3D12_RESOURCE_STATES, size: [u32; 2]) -> Option<[ID3D12Resource; 2]> {
-    xefg::tag(list, picture, state, size)
+/// Tells it of the frame that is shown next, in the list that draws it: `picture` without the interface, in `state`; it lies in the window's buffer from
+/// `at` on, `size` large, and `alone`: it covers all of it. The answer has to be there until the card is through with the list.
+pub fn tag(list: &ID3D12GraphicsCommandList, picture: &ID3D12Resource, state: D3D12_RESOURCE_STATES, at: [u32; 2], size: [u32; 2], alone: bool) -> Option<[ID3D12Resource; 2]> {
+    xefg::tag(list, picture, state, (at, size), !alone)
 }
 
 pub fn before_present() {

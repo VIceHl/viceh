@@ -84,6 +84,7 @@ fn color_filter_sdr_and_hdr10_pixels() -> windows::core::Result<()> {
                     &pipeline,
                     rtv,
                     [1, 1],
+                    [1, 1],
                     &panel,
                     format,
                     layer,
