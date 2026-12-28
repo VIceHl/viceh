@@ -160,7 +160,7 @@ pub fn open() -> bool {
     OPEN.load(Relaxed)
 }
 
-/// What lies over a picture of this size.
+/// What lies over a window whose buffer has this size.
 pub(crate) fn over(size: [u32; 2]) -> Vec<Arc<Pane>> {
     let picture = u64::from(size[0]) << 32 | u64::from(size[1]);
     if PICTURE.load(Relaxed) != picture {
@@ -491,7 +491,7 @@ impl Panels {
             }
         }
         self.opens_and_closes(now);
-        let layout = (picture, [0, 0, picture[0] as i32, picture[1] as i32], [&CORNER, &FIGURES_SIZE, &MENU_SIZE, &SHOWN].map(|n| n.load(Relaxed)), Style::now());
+        let layout = (picture, render::picture_in_window(picture), [&CORNER, &FIGURES_SIZE, &MENU_SIZE, &SHOWN].map(|n| n.load(Relaxed)), Style::now());
         let another = (std::mem::replace(&mut self.layout, layout) != layout) | self.colours.changed(now);
         if picture[0] == 0 {
             return;
@@ -632,7 +632,10 @@ impl Panels {
         } else {
             self.load = None;
         }
-        let sizes = (crate::scale::drawn(window), window);
+        let sizes = {
+            let shown = render::picture_size();
+            (crate::scale::drawn(shown), shown)
+        };
         let mut view = if style.look.is_none() {
             numbers.view((!few).then_some(which), crate::start::version(), sizes)
         } else {

@@ -287,8 +287,10 @@ fn client(hwnd: *mut std::ffi::c_void) -> Option<(i32, i32)> {
         .then_some((rect.right, rect.bottom))
 }
 
-fn norm_at(x: i32, y: i32, size: (i32, i32)) -> [f32; 2] {
-    [(x as f32 / size.0 as f32).clamp(0.0, 1.0), (y as f32 / size.1 as f32).clamp(0.0, 1.0)]
+/// A place of the window as parts of the picture, which lies at `[left, top, right, bottom]`.
+fn norm_at(x: i32, y: i32, [left, top, right, bottom]: [i32; 4]) -> [f32; 2] {
+    let part = |at: i32, from: i32, to: i32| ((at - from) as f32 / (to - from).max(1) as f32).clamp(0.0, 1.0);
+    [part(x, left, right), part(y, top, bottom)]
 }
 
 /// The messages the menus do not take while the input is held out: a press or
@@ -316,7 +318,7 @@ pub(super) fn window_message(mode: UiMode, hwnd: *mut std::ffi::c_void, message:
     }
     let at = ((lparam & 0xffff) as u16 as i16 as i32, ((lparam >> 16) & 0xffff) as u16 as i16 as i32);
     let size = client(hwnd);
-    let norm = size.map_or_else(cursor_norm, |s| norm_at(at.0, at.1, s));
+    let norm = size.map_or_else(cursor_norm, |s| norm_at(at.0, at.1, crate::picture_in([s.0, s.1])));
     let place = |norm: [f32; 2]| {
         let moved = cursor_norm() != norm;
         CURSOR_X.store(norm[0].to_bits(), Ordering::Relaxed);
@@ -549,5 +551,12 @@ mod tests {
         on_pad_activity();
         assert!(!map_cursor_active());
         assert_eq!(ZOOM_WHEEL.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_place_between_the_bars_is_a_place_of_the_picture() {
+        let picture = [440, 0, 3000, 1440];
+        assert_eq!(norm_at(440, 0, picture), [0.0, 0.0]);
+        assert_eq!(norm_at(1720, 720, picture), [0.5, 0.5]);
     }
 }

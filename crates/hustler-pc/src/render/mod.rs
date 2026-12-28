@@ -162,8 +162,18 @@ pub(crate) fn sharpen(part: Option<f32>) {
 
 const USUAL_SHARPNESS: f32 = 0.2;
 
-/// A place of the window (`at`, of `client` in all) as parts of the picture's width and height. Beside the picture it is the nearest of its edge.
-pub(crate) fn place_in_picture(at: [i32; 2], client: [i32; 2]) -> [f32; 2] {
+/// The game's picture in the window's own area, `client` large: left, top, right, bottom. Beside it lie black bars, if any.
+pub(crate) fn picture_in_window(client: [u32; 2]) -> [i32; 4] {
+    screen::bounds(client)
+}
+
+/// The size of the game's picture.
+pub(crate) fn picture_size() -> [u32; 2] {
+    screen::picture()
+}
+
+/// A place of the window (`at`, of `client` in all) as parts of its width and height, for what lies over it.
+pub(crate) fn place_in_window(at: [i32; 2], client: [i32; 2]) -> [f32; 2] {
     screen::place(at, client)
 }
 

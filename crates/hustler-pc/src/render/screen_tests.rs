@@ -298,7 +298,7 @@ fn an_interface_for_an_ordinary_screen_is_brought_to_a_bright_one() {
             // (They outlive the call.)
             let lent = |t: &Tex| std::mem::transmute::<&ID3D12Resource, &'static ID3D12Resource>(&t.resource);
             let laid = Laid { under: part(lent(under), under.format, bright), over: over.map(|o| part(lent(o), o.format, false)), white };
-            pass.draw(&gpu.device, l, 0, view, SIZE, 0, FORMAT, &laid).unwrap();
+            pass.draw(&gpu.device, l, 0, view, SIZE, ([0; 2], SIZE), FORMAT, &laid).unwrap();
             barrier(l, &target, Use::Target, Use::CopiedFrom);
             read = Some(read_back(&gpu.device, l, &target).unwrap());
         });
@@ -343,8 +343,9 @@ fn an_interface_for_an_ordinary_screen_is_brought_to_a_bright_one() {
 }
 
 #[test]
-#[ignore = "Run alone with LARP_PC_PILLARBOX=1"]
 fn pillarbox_pixels() {
+    // What the panels are asked to lie over: the figures stand in the bar only if that is the window, not the picture.
+    static ASKED: Mutex<Vec<[u32; 2]>> = Mutex::new(Vec::new());
     let gpu = Gpu::get().expect("D3D12 required");
     window::test_full_screen();
     let textures = Arc::new(Textures::new(&gpu.device).unwrap());
@@ -355,7 +356,10 @@ fn pillarbox_pixels() {
         textures.clone(),
         Box::new(every.clone()),
         |_| hidden([3440, 1440]),
-        |_| Vec::new(),
+        |size| {
+            lock(&ASKED).push(size);
+            Vec::new()
+        },
     )
     .unwrap();
     let id = 0x100usize;
@@ -367,6 +371,8 @@ fn pillarbox_pixels() {
     let shots = lock(&every.0);
     let s = &shots[0];
     assert_eq!(s.size, [3440, 1440]);
+    assert_eq!(*lock(&ASKED), [[3440, 1440]]);
+    assert_eq!(super::bounds([3440, 1440]), [440, 0, 3000, 1440], "the pointer finds the picture where it is shown");
     for y in 0..1440 {
         for x in 0..3440 {
             assert_eq!(
