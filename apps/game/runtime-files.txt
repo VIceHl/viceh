@@ -1,0 +1,24 @@
+# What the game's PC program loads from the folder it lies in. `hustler prepare` brings these files from the folder of hustler.exe
+# (apps/game/src/prepare.rs). The libraries in the folders are Microsoft's, AMD's and Intel's: the launcher fetches them from their makers
+# (launcher/src-tauri/src/runtimes.rs), and scripts/package-viceh.py leaves them out of the archive.
+#
+# `needed`: the preparation ends with an error when it is not there.
+# `optional`: the game runs without it. FSR or XeSS is then missing in F10.
+# `licence`: comes along with the files above it, where it is there.
+#
+# The library the program begins in.
+needed hustler_game.dll
+# Direct3D 12 (Agility SDK). The program names this folder to Windows, and has no graphics device without it.
+needed D3D12/D3D12Core.dll
+licence D3D12/LICENSE.txt
+licence D3D12/LICENSE-CODE.txt
+# FSR: the loader takes the other two from its own folder.
+optional fsr/amd_fidelityfx_loader_dx12.dll
+optional fsr/amd_fidelityfx_upscaler_dx12.dll
+optional fsr/amd_fidelityfx_framegeneration_dx12.dll
+licence fsr/LICENSE.md
+# XeSS, its frame generation, and XeLL.
+optional xess/libxess.dll
+optional xess/libxess_fg.dll
+optional xess/libxell.dll
+licence xess/LICENSE.txt

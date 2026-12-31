@@ -1,0 +1,13 @@
+[package]
+name = "packer"
+version = "0.0.0"
+edition = "2024"
+[features]
+v092 = []
+[dependencies]
+larp-shader = { path = "../crates/larp-shader", features = ["host"] }
+blake3.workspace = true
+windows = { workspace = true, features = ["Win32_Foundation","Win32_Graphics_Direct3D","Win32_Graphics_Direct3D12","Win32_Graphics_Dxgi","Win32_Graphics_Dxgi_Common"] }
+[[bin]]
+name = "packer"
+path = "../../packer/src/main.rs"

@@ -1,0 +1,71 @@
+# Programs from another shader source, as players have seen them with this renderer.
+# One line each: hash, stage, status, card family, reason.
+#   status  bad: never taken, whatever its content. good:<content>: taken, if it has that content. Any other program is experimental.
+#   content the first 32 hex digits of the BLAKE3 hash of its code and tables (Item::content in src/source.rs).
+#   family  any, amd, nvidia or intel: the cards the line is about.
+# A line for a family overrides a line for "any" of the same program.
+1d7b30217b395cd8 vertex  bad any compiles, and spoils the picture: written with tiled_light_rect.hlsli for an earlier renderer
+23f70fe3863757dc vertex  bad any compiles, and spoils the picture: written with tiled_light_rect.hlsli for an earlier renderer
+25ebc92075b62822 vertex  bad any compiles, and spoils the picture: written with tiled_light_rect.hlsli for an earlier renderer
+72c739b61097456d vertex  bad any same include (tiled_light_rect.hlsli) as three that failed; not seen itself
+191ecaed66eea3b1 compute bad any compiles, and spoils the picture: written for an earlier renderer
+# Ray programs whose code and tables are those of VODKA 0.9.2, byte for byte in its Windows package.
+02737aba304c298a compute good:fd357aff284097600b1fd2142e7e84cb any unchanged since VODKA 0.9.2
+0873f80dd84a3c5c compute good:7b4ff3814e8b8f17a7d27888d9593cbc any unchanged since VODKA 0.9.2
+08e50a381bf0a55d compute good:aa41694a1b2b6be5831058943c5ae979 any unchanged since VODKA 0.9.2
+0f9382de73901605 compute good:7da3f9d916a17cf74f188dbeb5186294 any unchanged since VODKA 0.9.2
+0fa0a1fcb90a8d21 compute good:e960d5f21c001f41f20a015d25f45186 any unchanged since VODKA 0.9.2
+1250dc0656b3c091 compute good:d53419a2e414b43d2ec264509c642c27 any unchanged since VODKA 0.9.2
+17829ac71aab4e8d compute good:71dda7056842a8fd8251c2fbddd19235 any unchanged since VODKA 0.9.2
+221925bf9ed4e06e compute good:7032c64e1b1a5f5db896cf73f97284dc any unchanged since VODKA 0.9.2
+22f3f0f74693bff9 compute good:2d96dce5a1b678421409fb68f0177a3d any unchanged since VODKA 0.9.2
+306e8053bb5c7b83 compute good:43dbfce174788a733bc90d0875646bca any unchanged since VODKA 0.9.2
+32ed072b9f845048 compute good:b11e259a7b2ac761dd37550cc4b97739 any unchanged since VODKA 0.9.2
+3592426e3e9142d8 compute good:6405e906853b0fa17638abcd0a7b3c73 any unchanged since VODKA 0.9.2
+36f04a4ed0ad1d9b compute good:59ce53d3a1e96815fed3feb95df560ed any unchanged since VODKA 0.9.2
+381ef16494cc782d compute good:064fe76d49686b0d1f408b5172766b18 any unchanged since VODKA 0.9.2
+3adb6fc86da11a5b compute good:7996e32bd2e0f24ac9d828c0bb3cd94a any unchanged since VODKA 0.9.2
+3d121c93c7f9a057 compute good:9c10e02eeb6238074b81c51fb4b1c87a any unchanged since VODKA 0.9.2
+41d9434155880e8a compute good:c68489277262f4552d64e7d9f0813180 any unchanged since VODKA 0.9.2
+43ce3255529b200a compute good:5318dc83a6a04316c0d26e55e0cb04c9 any unchanged since VODKA 0.9.2
+47c46db387f30d7e compute good:e0edf69da379975b9b8f076929903b22 any unchanged since VODKA 0.9.2
+4e816e1ef600ddcf compute good:2bced39ce2bbf20b4b7abeb599340382 any unchanged since VODKA 0.9.2
+51ada146938b49a2 compute good:66477c8e0b1af334246bcbf87a4ef102 any unchanged since VODKA 0.9.2
+534b3645dd344ab2 compute good:3a467bf651fdcfb141bf7d137aa0cc92 any unchanged since VODKA 0.9.2
+559d9f0184e15fe3 compute good:84ef2c44a79fd77d19717c0ccf3aa512 any unchanged since VODKA 0.9.2
+5f13c9550dc4ab39 compute good:7c30bb04f481797f01e9896426a4b5a0 any unchanged since VODKA 0.9.2
+645f920002a6a43f compute good:b6610eeeb9397efd2ae9d8fe266c9818 any unchanged since VODKA 0.9.2
+693d1d787d4a22eb compute good:fc017a0c9b9d03f8a0f618927b2fdb1c any unchanged since VODKA 0.9.2
+6d7fe7745ab9c6d8 compute good:9c2db9eebcd4b0966bfb7f8b7d0d2017 any unchanged since VODKA 0.9.2
+7ec122fc9eedf367 compute good:0eaa3f0899ab11090514338baf4fb7be any unchanged since VODKA 0.9.2
+813783478ebb80e6 compute good:5d8195e2d6e55ae7804647cc6c569b21 any unchanged since VODKA 0.9.2
+881646f629ed5b13 compute good:47bbc9c4ccd2af83a0b0774b010969e5 any unchanged since VODKA 0.9.2
+8e5d070d8d4793ea compute good:af598d1fc15883bffa8e53d4170c65cc any unchanged since VODKA 0.9.2
+9701445db7a7e2f9 compute good:f2574d402aaa11db1bbf5a7f082969ff any unchanged since VODKA 0.9.2
+9ac4b1d124bf5473 compute good:8a6ca0930867502f3f14026655eee9fa any unchanged since VODKA 0.9.2
+9ad3577822ed8af2 compute good:f1c2d904ebe579393569e864ba69fc8c any unchanged since VODKA 0.9.2
+a1b20bc47e3c9597 compute good:1705c4957d41227d168fd46393d19d29 any unchanged since VODKA 0.9.2
+a41f0b553a07e79d compute good:6091f8786836e931702b9dd6055e875c any unchanged since VODKA 0.9.2
+a74a0746279f960d compute good:d6a1a12c9998f3296848411c25979b2f any unchanged since VODKA 0.9.2
+a96bb7e19625fc8d compute good:370ad5ca0313c1eaf04f3bd5e38f62f7 any unchanged since VODKA 0.9.2
+aeb93e0888250bd3 compute good:780b6ac133607885f5cce631a5aa31d4 any unchanged since VODKA 0.9.2
+afeea48bbb9913ad compute good:8edcd6eda06aa6deb2fc3fcf6a0621ed any unchanged since VODKA 0.9.2
+b0f711280e298008 compute good:5c4a69316291b8f039a99b565d6ca343 any unchanged since VODKA 0.9.2
+b1e1f8b58b12a8bb compute good:5c6351b2201c34b9e9b9cf80035a1c31 any unchanged since VODKA 0.9.2
+b58eb3ca6ee46427 compute good:e9ee467b569ce9d7282fde6cbbe675f5 any unchanged since VODKA 0.9.2
+be1e7049f0bd75d0 compute good:77225262fdf6a7dbf8eae47b6761aaec any unchanged since VODKA 0.9.2
+be59cd593738e557 compute good:6230658cbcfd37e6279882e3b749def1 any unchanged since VODKA 0.9.2
+c2d3fdeffa839418 compute good:777f511f5ad5012de532650b39a587ee any unchanged since VODKA 0.9.2
+c44697c4f620d86e compute good:77225262fdf6a7dbf8eae47b6761aaec any unchanged since VODKA 0.9.2
+ca91c1392fd098a4 compute good:a0d5c9a01bcb21f70e8f8fd0f78aae97 any unchanged since VODKA 0.9.2
+caf96a3229145fa6 compute good:13f52f6af17a7413eb61d9aa7bd7bdec any unchanged since VODKA 0.9.2
+d50c03da6d935d87 compute good:f37b1738a97ccc0714c76e955d11035a any unchanged since VODKA 0.9.2
+d5f6125b52723fc9 compute good:a0d5c9a01bcb21f70e8f8fd0f78aae97 any unchanged since VODKA 0.9.2
+e8c962358d862e3f compute good:b4ccf4d4cc9bf85b0edb5f85c166544d any unchanged since VODKA 0.9.2
+e9c39e7efe3c508d compute good:e4da085b5e1f09d66da9bf5a4306de97 any unchanged since VODKA 0.9.2
+f22a76fcb967ee59 compute good:617a8cea6557bd30852bfddc9a93598e any unchanged since VODKA 0.9.2
+f607780aa8e502d0 compute good:fec8b17870c50aec3cfccde7e63c1ac8 any unchanged since VODKA 0.9.2
+f656e96a62bb116b compute good:1e89183f3f3f709ea9c9d5440c822997 any unchanged since VODKA 0.9.2
+f76abe011ea678b3 compute good:7da3f9d916a17cf74f188dbeb5186294 any unchanged since VODKA 0.9.2
+fb515ca95d694c18 compute good:ff2a2e352f23ab69aa855f242c75f113 any unchanged since VODKA 0.9.2
+ffd9788ba9fec033 compute good:a4f4f0275a879bd3fb49294dacb475af any unchanged since VODKA 0.9.2

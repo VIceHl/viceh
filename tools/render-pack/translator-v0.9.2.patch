@@ -1,0 +1,69 @@
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -2553,3 +2553,24 @@
+         assert!(matches!(result, Ok(shader) if shader.stage == HwStage::Cs));
+     }
+ }
++
++/// Local tool only: what a joined mesh form is told apart by.
++pub fn link_key(original: &[u8], pixel: &[u8]) -> Result<u64, ShaderError> {
++    let mesh = Container::parse(original)?;
++    let outputs = mesh.part(FourCC::OSG1).map_or(Ok(Vec::new()), |part| signature(part.data))?;
++    let ps = Container::parse(pixel)?;
++    let mut inputs = Vec::new();
++    if let Some(part) = ps.part(FourCC::ISG1) {
++        inputs = signature(part.data)?;
++        let base = crate::dxbc::u32_at(part.data, 4)? as usize;
++        for (i, input) in inputs.iter_mut().enumerate() {
++            input.usage = part.data.get(base + 32 * i + 25).ok_or(ShaderError::Malformed("missing pixel usage"))? >> input.col;
++        }
++    }
++    let mut read = blake3::Hasher::new();
++    for (id, cols) in lower::linked_exports(&outputs, &inputs) {
++        read.update(&id.to_le_bytes());
++        read.update(&[cols]);
++    }
++    Ok(u64::from_le_bytes(read.finalize().as_bytes()[..8].try_into().expect("eight of 32 bytes")))
++}
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -469,7 +469,7 @@
+     f()
+ }
+ 
+-fn linked_exports(outputs: &[SigElement], inputs: &[SigElement]) -> Vec<(u32, u8)> {
++pub(super) fn linked_exports(outputs: &[SigElement], inputs: &[SigElement]) -> Vec<(u32, u8)> {
+     let mut id = 0;
+     outputs.iter().map(|out| {
+         let mut cols = out.cols;
+@@ -11166,6 +11166,22 @@
+         self.handle(site, src, false, props)
+     }
+ 
++    /// On Radeon a texture's descriptor read as a buffer's gives a made-up address, which can
++    /// fault. A program that picks a typed buffer from the view heap by an index it computes gets
++    /// the null slot where the slot holds no buffer. (Untyped loads have [`raw_heap_load_guard`].
++    /// Textures are not looked at: nearly every material picks some, and it would cost a load each.)
++    fn of_its_kind(&mut self, src: &Source, index: V, sampler: bool, props: (u32, u32)) -> Result<V, Why> {
++        let null = super::shader::view_heap_limit();
++        if sampler || null == 0 || !host_is_amd() || props.0 != 10 {
++            return Ok(index);
++        }
++        let Some(stride) = self.slot_stride(src)? else { return Ok(index) };
++        let c = self.cur;
++        let (is_buffer, _) = heap_load_kind(&mut self.s, c, stride, true);
++        let null = self.s.m.i32(null);
++        Ok(self.s.m.select(c, is_buffer, index, null))
++    }
++
+     /// A handle for the descriptor `src` read at `site`.
+     fn handle(
+         &mut self,
+@@ -11227,6 +11243,7 @@
+                 }
+                 let index = self.heap_index(*load, *first, sampler)?;
+                 let index = self.listed(src, index, sampler, props);
++                let index = self.of_its_kind(src, index, sampler, props)?;
+                 // A waterfall loop's load at the first lane's offset reads
+                 // each lane's own entry (see `resource::Waterfall`).
+                 let per_lane = self.x.res.waterfall.loads.contains(load);

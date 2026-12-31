@@ -1,0 +1,33 @@
+[package]
+name = "hustler-upscale"
+description = "FSR and XeSS for the PC renderer: the older program's own files for them, and what they need around them."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+larp-game.workspace = true
+larp-tracy.workspace = true
+tracing.workspace = true
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+] }
+
+[features]
+# (Named in the older program's files; there is no such build of this.)
+diagnostics = []
+
+# The older program's files are tested where they live, with what is around them there. What is ours is tested in `tests`.
+[lib]
+test = false
+doctest = false
+
+[lints]
+workspace = true
