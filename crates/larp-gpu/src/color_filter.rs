@@ -189,6 +189,7 @@ fn record(
         list,
         &target.texture,
         size,
+        size,
         format,
         &scene.texture,
         view,

@@ -278,10 +278,24 @@ pub(crate) enum Layer {
     Corrected(f32),
 }
 
+/// Where a `picture` sits in a target of `target` pixels, position and size: scaled to fit and
+/// centred like a borderless window ([`crate::host::fit_aspect`]), black bars around it. All of
+/// `target` when the picture fills it.
+pub(crate) fn picture_area(picture: [u32; 2], target: [u32; 2]) -> ([u32; 2], [u32; 2]) {
+    let (x, y, w, h) = crate::host::fit_aspect(target[0] as i32, target[1] as i32, picture[0], picture[1]);
+    ([x as u32, y as u32], [w as u32, h as u32])
+}
+
+/// The back buffer's size for a `picture`: the monitor's client area when it differs in aspect from
+/// the picture (full-monitor letterbox), else the picture's size.
+pub(crate) fn buffer_size_for(picture: [u32; 2], client: Option<[u32; 2]>) -> [u32; 2] {
+    client.filter(|client| picture_area(picture, *client).1 != *client).unwrap_or(picture)
+}
+
 /// Records into `list`, a list of the layer's own, the draw of `plane`
-/// over all of `back`: `back` a render target of `size` and `format`,
+/// over the [`picture_area`] of a `picture` in `back`: `back` a render target of `size` and `format`,
 /// `plane` readable by pixel shaders and viewed as `viewed`; overlays blend
-/// over what `back` holds, scenes replace it. The draw sets the list's
+/// over what `back` holds, scenes replace it, bars included. The draw sets the list's
 /// descriptor heap, root signature, pipeline, target, viewport, scissor
 /// and topology and puts none of them back. False if nothing was drawn.
 pub(crate) fn record(
@@ -289,6 +303,7 @@ pub(crate) fn record(
     list: &ID3D12GraphicsCommandList,
     back: &ID3D12Resource,
     size: [u32; 2],
+    picture: [u32; 2],
     format: DXGI_FORMAT,
     plane: &ID3D12Resource,
     viewed: DXGI_FORMAT,
@@ -296,7 +311,7 @@ pub(crate) fn record(
 ) -> bool {
     let Some(pass) = pass(&host.device) else { return false };
     let Some(pipeline) = pass.pipeline(&host.device, format, layer.kind()) else { return false };
-    draw(pass, &host.device, list, &pipeline, host.rtv(0, Some(back), None), size, plane, viewed, layer, crate::hdr::hdr_active());
+    draw(pass, &host.device, list, &pipeline, host.rtv(0, Some(back), None), size, picture, plane, viewed, layer, crate::hdr::hdr_active());
     true
 }
 
@@ -307,6 +322,7 @@ fn draw(
     pipeline: &ID3D12PipelineState,
     target: D3D12_CPU_DESCRIPTOR_HANDLE,
     size: [u32; 2],
+    picture: [u32; 2],
     plane: &ID3D12Resource,
     viewed: DXGI_FORMAT,
     layer: Layer,
@@ -358,11 +374,15 @@ fn draw(
         ];
         list.SetGraphicsRoot32BitConstants(1, constants.len() as u32, constants.as_ptr().cast(), 0);
         list.OMSetRenderTargets(1, Some(&target), false, None);
+        let ([left, top], [width, height]) = picture_area(picture, size);
+        if [width, height] != size && !blend {
+            list.ClearRenderTargetView(target, &[0.0, 0.0, 0.0, 1.0], None);
+        }
         list.RSSetViewports(&[D3D12_VIEWPORT {
-            TopLeftX: 0.0,
-            TopLeftY: 0.0,
-            Width: size[0] as f32,
-            Height: size[1] as f32,
+            TopLeftX: left as f32,
+            TopLeftY: top as f32,
+            Width: width as f32,
+            Height: height as f32,
             MinDepth: 0.0,
             MaxDepth: 1.0,
         }]);
@@ -390,3 +410,54 @@ fn color_filter_and_overlay_shader_compiles() {
 
 #[cfg(all(test, windows))]
 mod tests;
+
+#[cfg(test)]
+mod picture_tests {
+    use super::{buffer_size_for, picture_area};
+
+    #[test]
+    fn picture_is_centred_with_its_aspect_kept() {
+        for (picture, target, area) in [
+            ([2560, 1440], [3440, 1440], ([440, 0], [2560, 1440])),
+            ([1280, 720], [3440, 1440], ([440, 0], [2560, 1440])),
+            ([1920, 1200], [2560, 1440], ([128, 0], [2304, 1440])),
+            ([2560, 1440], [2560, 1600], ([0, 80], [2560, 1440])),
+        ] {
+            assert_eq!(picture_area(picture, target), area);
+        }
+    }
+
+    #[test]
+    fn picture_within_one_percent_of_the_aspect_fills_the_target() {
+        for (picture, target) in [([2560, 1440], [2560, 1450]), ([100, 100], [101, 100]), ([1280, 720], [2560, 1440])] {
+            assert_eq!(picture_area(picture, target), ([0, 0], target));
+        }
+    }
+
+    /// The color filter draws into a texture of the picture's size, and that texture is then the
+    /// scene of the back buffer. Bars in both squeezed the picture.
+    #[test]
+    fn corrected_scene_gets_the_bars_once() {
+        for (picture, monitor) in [([1920, 1200], [2560, 1440]), ([2560, 1440], [3440, 1440])] {
+            assert_eq!(picture_area(picture, picture), ([0, 0], picture));
+            assert_ne!(picture_area(picture, monitor).1, monitor);
+        }
+    }
+
+    #[test]
+    fn picture_area_stays_in_the_target() {
+        for width in 1000..1100 {
+            let (base, size) = picture_area([width, 700], [1921, 1081]);
+            assert!(base[0] + size[0] <= 1921 && base[1] + size[1] <= 1081);
+        }
+    }
+
+    #[test]
+    fn full_monitor_buffer_is_the_monitor_when_the_picture_aspect_differs() {
+        let monitor = [3440, 1440];
+        assert_eq!(buffer_size_for([2560, 1440], Some(monitor)), monitor);
+        assert_eq!(buffer_size_for([1720, 720], Some(monitor)), [1720, 720]);
+        assert_eq!(buffer_size_for([2560, 1440], None), [2560, 1440]);
+        assert_eq!(buffer_size_for([2560, 1440], Some([2560, 1440])), [2560, 1440]);
+    }
+}

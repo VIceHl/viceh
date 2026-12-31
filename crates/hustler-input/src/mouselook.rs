@@ -496,8 +496,9 @@ pub fn set_captured(hwnd: *mut std::ffi::c_void, on: bool) {
         if GetClientRect(hwnd, &mut rect) == 0 {
             return;
         }
-        let mut tl = POINT { x: rect.left, y: rect.top };
-        let mut br = POINT { x: rect.right, y: rect.bottom };
+        let [left, top, right, bottom] = crate::picture_in([rect.right, rect.bottom]);
+        let mut tl = POINT { x: left, y: top };
+        let mut br = POINT { x: right, y: bottom };
         if ClientToScreen(hwnd, &mut tl) == 0 || ClientToScreen(hwnd, &mut br) == 0 || br.x - tl.x <= 4 || br.y - tl.y <= 4 {
             return;
         }

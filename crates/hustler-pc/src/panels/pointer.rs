@@ -52,5 +52,5 @@ pub(super) fn message(window: isize, message: u32, wparam: usize, lparam: isize)
         }
         GetClientRect(window, &mut client);
     }
-    Some((what, render::place_in_picture([at.x, at.y], [client.right, client.bottom])))
+    Some((what, render::place_in_window([at.x, at.y], [client.right, client.bottom])))
 }

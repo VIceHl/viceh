@@ -2105,8 +2105,9 @@ fn recenter(hwnd: HWND, centered: bool) -> Option<[i32; 2]> {
         if wm::GetClientRect(hwnd, &mut rect) == 0 || rect.right <= 0 || rect.bottom <= 0 {
             return None;
         }
-        let mut top_left = POINT { x: 0, y: 0 };
-        let mut bottom_right = POINT { x: rect.right, y: rect.bottom };
+        let [left, top, right, bottom] = crate::picture_in([rect.right, rect.bottom]);
+        let mut top_left = POINT { x: left, y: top };
+        let mut bottom_right = POINT { x: right, y: bottom };
         if windows_sys::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut top_left) == 0
             || windows_sys::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut bottom_right) == 0
             || wm::GetCursorPos(&mut cursor) == 0

@@ -23009,7 +23009,18 @@ impl Host {
             .collect();
         // The scene plane sets the presentation size. Overlay planes, including
         // the Series S 4K UI, are sampled at that size when composed.
-        let size @ [width, height] = [desc.Width as u32, desc.Height];
+        let size = [desc.Width as u32, desc.Height];
+        // Read once: the window's thread can change it during this present.
+        let mut client = shown_client_size();
+        // Frame generation that needs the whole buffer (DLSS-G) takes the window-fit path:
+        // the fallback is requested once and the buffer stays the picture's size from then on.
+        if client.is_some() && crate::dlssfg::needs_window_fit() {
+            request_window_fit("frame generation needs the picture to fill the buffer");
+            client = None;
+        }
+        // The back buffer: the monitor's client area in full-monitor letterbox mode, else the
+        // picture's own size. The picture is drawn into its rectangle in the buffer.
+        let buffer @ [buf_width, buf_height] = crate::planes::buffer_size_for(size, client);
         if !over.is_empty() {
             static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
             if !ONCE.swap(true, Ordering::Relaxed) {
@@ -23029,7 +23040,7 @@ impl Host {
             return None;
         }
         if presenter.is_none() {
-            *presenter = match self.presenter(width, height, format) {
+            *presenter = match self.presenter(buf_width, buf_height, format) {
                 Ok(p) => Some(p),
                 Err(e) => {
                     tracing::warn!(error = %e, "swap chain: not made");
@@ -23050,7 +23061,17 @@ impl Host {
                 return None;
             }
         }
-        if (p.width, p.height, p.format) != (width, height, format) {
+        // The picture's size, which the fitting and the mouse mapping read; the buffer may differ.
+        let packed_size = (u64::from(size[0]) << 32) | u64::from(size[1]);
+        let was_size = SWAPCHAIN_SIZE.swap(packed_size, Ordering::AcqRel);
+        if refit_needed(was_size, packed_size) {
+            // The first picture or another aspect: a borderless window fits it again on its own thread.
+            let shown = SHOWN_IN.load(Ordering::Acquire);
+            if shown != 0 {
+                post_refit(HWND(shown as *mut std::ffi::c_void));
+            }
+        }
+        if (p.width, p.height, p.format) != (buf_width, buf_height, format) {
             gate = None;
             // Presents sent ahead hold back buffers until they have run.
             settle_now(WHY_SYNC);
@@ -23062,29 +23083,17 @@ impl Host {
             // SAFETY: no back buffer is held; every submission was waited for.
             let resized = unsafe {
                 p.swap_chain
-                    .ResizeBuffers(buffers(), width, height, format, swap_chain_flags())
+                    .ResizeBuffers(buffers(), buf_width, buf_height, format, swap_chain_flags())
             };
             match resized {
                 Ok(()) => {
-                    (p.width, p.height, p.format) = (width, height, format);
+                    (p.width, p.height, p.format) = (buf_width, buf_height, format);
                     p.filter.resize();
-                    let was = SWAPCHAIN_SIZE.swap(
-                        (u64::from(width) << 32) | u64::from(height),
-                        Ordering::AcqRel,
-                    );
-                    let (was_w, was_h) = (was >> 32, was & 0xFFFF_FFFF);
-                    let shown = SHOWN_IN.load(Ordering::Acquire);
-                    // Another aspect: a borderless window fits it again on its own thread.
-                    if was != 0
-                        && shown != 0
-                        && u64::from(width) * was_h != u64::from(height) * was_w
-                    {
-                        post_refit(HWND(shown as *mut std::ffi::c_void));
-                    }
                     crate::hdr::apply_swap_chain(&p.swap_chain, format);
                     tracing::info!(
-                        width,
-                        height,
+                        width = buf_width,
+                        height = buf_height,
+                        picture = ?size,
                         format = format.0,
                         frame,
                         "swap chain: buffers made again for another size or format"
@@ -23092,7 +23101,7 @@ impl Host {
                     self.log_video_memory("right after the swap chain's buffers were made again");
                 }
                 Err(e) => {
-                    tracing::warn!(error = %e, width, height, "swap chain: not resized");
+                    tracing::warn!(error = %e, width = buf_width, height = buf_height, "swap chain: not resized");
                     return None;
                 }
             }
@@ -23114,7 +23123,7 @@ impl Host {
         crate::sharpen::trim_disabled();
         crate::framewarp::trim_disabled();
         let dlssfg_t0 = std::time::Instant::now();
-        let dlssfg_presented = !xefg && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, size, size, format, read_now);
+        let dlssfg_presented = !xefg && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, size, buffer, format, read_now);
         note_hitch_us(HITCH_DLSSFG, dlssfg_t0.elapsed().as_micros() as u64);
         if dlssfg_presented {
             crate::frame::hold_to_vblanks(None);
@@ -23198,26 +23207,69 @@ impl Host {
                 None
             };
             let copy_src = sl_warped.as_ref().or(direct_warped.as_ref()).unwrap_or(texture);
-            let (mut read, mut unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_COPY_SOURCE);
+            // A buffer of another size than the picture cannot take a copy: the picture is drawn into
+            // its rectangle, a warped one included (read as a shader input for the draw, then back).
+            let letterbox = buffer != size;
+            let (mut read, mut unread) = crate::barriers::bracket(
+                shown,
+                if letterbox { crate::barriers::ACCESS_SHADER_RESOURCE } else { crate::barriers::ACCESS_COPY_SOURCE },
+            );
             for plane in &over {
                 let (there, from) = crate::barriers::bracket(plane.0, crate::barriers::ACCESS_SHADER_RESOURCE);
                 read.extend(there);
                 unread.extend(from);
             }
             crate::barriers::record_textures(list, &read);
-            list.CopyResource(&back, copy_src);
+            if !letterbox {
+                list.CopyResource(&back, copy_src);
+            }
             if let Some(ref w) = sl_warped {
                 copy.hold(Box::new(w.clone()));
             }
-            if xefg {
-                if let Some(inputs) = crate::xefg::tag(list, texture, D3D12_RESOURCE_STATE_COPY_SOURCE, [width, height]) {
+            if xefg && !letterbox {
+                if let Some(inputs) = crate::xefg::tag(list, texture, D3D12_RESOURCE_STATE_COPY_SOURCE, ([0, 0], size), false) {
                     copy.hold(Box::new(inputs));
                 }
             }
-            if drawn {
+            if drawn || letterbox {
                 to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                if letterbox {
+                    let warped = !std::ptr::eq(copy_src, texture);
+                    if warped {
+                        list.ResourceBarrier(&[transition(
+                            copy_src,
+                            D3D12_RESOURCE_STATE_COPY_SOURCE,
+                            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                        )]);
+                    }
+                    crate::planes::record(
+                        self,
+                        list,
+                        &back,
+                        buffer,
+                        size,
+                        format,
+                        copy_src,
+                        format,
+                        crate::planes::Layer::Scene,
+                    );
+                    if warped {
+                        list.ResourceBarrier(&[transition(
+                            copy_src,
+                            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                            D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        )]);
+                    }
+                    if xefg {
+                        // The picture as drawn, before the interface: XeSS wants it in the size it is shown.
+                        let area = crate::planes::picture_area(size, buffer);
+                        if let Some(inputs) = crate::xefg::tag(list, &back, D3D12_RESOURCE_STATE_RENDER_TARGET, area, true) {
+                            copy.hold(Box::new(inputs));
+                        }
+                    }
+                }
                 for plane in &over {
-                    crate::planes::record(self, list, &back, size, format, &plane.0.texture, plane.1, crate::planes::Layer::Overlay);
+                    crate::planes::record(self, list, &back, buffer, size, format, &plane.0.texture, plane.1, crate::planes::Layer::Overlay);
                 }
             }
 
@@ -23237,7 +23289,8 @@ impl Host {
                 if state != D3D12_RESOURCE_STATE_RENDER_TARGET {
                     to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 }
-                crate::overlay::record(self, list, &back, format, width, height).map(|batch| batch.submitted())
+                // The interface area is the whole back buffer, bars included.
+                crate::overlay::record(self, list, &back, format, buf_width, buf_height).map(|batch| batch.submitted())
             } else {
                 None
             };
@@ -23449,12 +23502,12 @@ impl Host {
             {
                 tracing::warn!(error = %e, "window: could not disable Alt+Enter on the swap chain parent");
             }
-            SWAPCHAIN_SIZE.store(
-                (u64::from(width) << 32) | u64::from(height),
-                Ordering::Release,
-            );
+            // SWAPCHAIN_SIZE is the picture's size: `present` stores it, since the buffer may differ.
             crate::windowplace::begin(hwnd, is_borderless(hwnd));
-            SHOWN_IN.store(hwnd.0 as usize, Ordering::Release);
+            if SHOWN_IN.swap(hwnd.0 as usize, Ordering::AcqRel) != hwnd.0 as usize {
+                // Another window: it has not been fitted yet.
+                FULL_MONITOR_CLIENT.store(0, Ordering::Release);
+            }
             // Apply startup window mode asynchronously via PostMessageW to the
             // window thread so we never deadlock the Win32 message loop from
             // the render thread. Defaults to borderless fullscreen unless
@@ -25121,6 +25174,9 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
     if shown != 0 && hwnd as usize == shown && matches!(message, WM_ACTIVATE | WM_SIZE) {
         CHECK_FULLSCREEN.store(true, Ordering::Relaxed);
     }
+    if message == WM_SIZE && hwnd as usize == shown && FULL_MONITOR_CLIENT.load(Ordering::Relaxed) != 0 {
+        store_full_monitor(HWND(hwnd), true);
+    }
     if message == WM_APP_BORDERLESS && hwnd as usize == shown {
         if wparam == REFIT {
             crate::windowplace::placing(HWND(hwnd), refit_borderless, is_borderless);
@@ -25291,8 +25347,15 @@ fn is_borderless(hwnd: HWND) -> bool {
     windowed.as_ref().is_some_and(|w| w.hwnd == hwnd.0 as usize)
 }
 
-/// Packed swapchain dimensions `(width << 32) | height` for borderless aspect fitting.
+/// Packed picture dimensions `(width << 32) | height` for borderless aspect fitting.
 static SWAPCHAIN_SIZE: AtomicU64 = AtomicU64::new(0);
+/// Set once frame generation that needs the whole buffer is requested: borderless windows are
+/// fitted to the picture for the rest of the session.
+static FRAME_GENERATION_FALLBACK: AtomicBool = AtomicBool::new(false);
+/// The shown window's client area `(width << 32) | height` while it covers its monitor and the swap
+/// chain letterboxes the picture in it, else 0. Written on the window's thread
+/// ([`store_full_monitor`]), so presents and mouse moves read it without a lock or a window query.
+static FULL_MONITOR_CLIENT: AtomicU64 = AtomicU64::new(0);
 /// Full-monitor black backdrop window behind a letterboxed borderless game window.
 static BACKDROP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -25304,7 +25367,7 @@ const REFIT: usize = 3;
 /// Bars of at most 1% of the monitor's side are not kept: stretching that
 /// little does not show, and a 1-3 px sliver (16:9 on a 1360x768 panel)
 /// would only cost the window covering its monitor.
-fn fit_aspect(mw: i32, mh: i32, sw: u32, sh: u32) -> (i32, i32, i32, i32) {
+pub(crate) fn fit_aspect(mw: i32, mh: i32, sw: u32, sh: u32) -> (i32, i32, i32, i32) {
     if mw <= 0 || mh <= 0 || sw == 0 || sh == 0 {
         return (0, 0, mw, mh);
     }
@@ -25336,6 +25399,76 @@ fn hide_backdrop() {
         // SAFETY: our own backdrop window; on the thread that made it.
         let _ = unsafe { ShowWindow(backdrop, SW_HIDE) };
     }
+}
+
+/// The client area of the shown window in full-monitor letterbox mode: the swap chain's buffer size.
+/// `None` otherwise.
+pub(crate) fn shown_client_size() -> Option<[u32; 2]> {
+    let packed = FULL_MONITOR_CLIENT.load(Ordering::Acquire);
+    (packed != 0 && !FRAME_GENERATION_FALLBACK.load(Ordering::Acquire))
+        .then_some([(packed >> 32) as u32, packed as u32])
+}
+
+/// Stores the client area of `hwnd` for [`shown_client_size`], or nothing when it does not cover its
+/// monitor. A minimized window has no area: the last one is kept. On the window's thread.
+fn store_full_monitor(hwnd: HWND, full_monitor: bool) {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+    if !full_monitor {
+        FULL_MONITOR_CLIENT.store(0, Ordering::Release);
+        return;
+    }
+    let _dpi = PerMonitorDpiAwareness::enter();
+    let mut client = RECT::default();
+    // SAFETY: a plain query of our caller's window.
+    if unsafe { GetClientRect(hwnd, &mut client) }.is_ok() && client.right > 0 && client.bottom > 0 {
+        FULL_MONITOR_CLIENT.store(((client.right as u64) << 32) | client.bottom as u64, Ordering::Release);
+    }
+}
+
+/// Makes the borderless window fit its picture for the rest of the
+/// session: frame generation that needs the buffer to be the picture's size was asked for.
+fn request_window_fit(reason: &'static str) {
+    if FRAME_GENERATION_FALLBACK
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+    {
+        tracing::info!(reason, "display mode: window-fit fallback for this session");
+        let shown = SHOWN_IN.load(Ordering::Acquire);
+        if shown != 0 {
+            post_refit(HWND(shown as *mut std::ffi::c_void));
+        }
+    }
+}
+
+/// Maps a point of the monitor's `client` area (client pixels) to the picture's UV, clamped to the
+/// picture.
+pub fn map_client_point(point: [i32; 2], client: [u32; 2]) -> [f32; 2] {
+    uv_in(point, picture_client_bounds(client))
+}
+
+/// `point` as a fraction of the rectangle `[left, top, right, bottom]`, clamped to it.
+fn uv_in(point: [i32; 2], [left, top, right, bottom]: [i32; 4]) -> [f32; 2] {
+    let along = |at: i32, from: i32, to: i32| ((at - from) as f32 / (to - from).max(1) as f32).clamp(0.0, 1.0);
+    [along(point[0], left, right), along(point[1], top, bottom)]
+}
+
+/// The picture's rectangle in the monitor's `client` area, `[left, top, right, bottom]` in client
+/// pixels: the whole client area outside full-monitor letterbox.
+pub fn picture_client_bounds(client: [u32; 2]) -> [i32; 4] {
+    let packed = SWAPCHAIN_SIZE.load(Ordering::Acquire);
+    let picture = if shown_client_size().is_some() { [(packed >> 32) as u32, packed as u32] } else { client };
+    let ([left, top], [width, height]) = crate::planes::picture_area(picture, client);
+    [left as i32, top as i32, (left + width) as i32, (top + height) as i32]
+}
+
+/// Whether a borderless window has to be fitted again when the picture goes from `was` to `now`
+/// (packed as in [`SWAPCHAIN_SIZE`]): for the first picture and for another aspect. A size of the
+/// same aspect lands in the same rectangle.
+fn refit_needed(was: u64, now: u64) -> bool {
+    let (was_w, was_h) = (was >> 32, was & 0xFFFF_FFFF);
+    let (now_w, now_h) = (now >> 32, now & 0xFFFF_FFFF);
+    was != now && (was == 0 || now_w * was_h != now_h * was_w)
 }
 
 /// Asks the shown window's thread to fit the borderless window again.
@@ -25466,6 +25599,7 @@ fn switch_borderless(hwnd: HWND) {
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
     // Not held while the window is moved: that sends it messages.
     let was = WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).take();
+    store_full_monitor(hwnd, false);
     // SAFETY: our caller's window, on its own thread; plain calls on it.
     unsafe {
         if let Some(was) = was.filter(|w| w.hwnd == hwnd.0 as usize) {
@@ -25512,6 +25646,7 @@ fn switch_borderless(hwnd: HWND) {
             letterboxed: fit.letterboxed,
             monitor: fit.monitor,
         });
+        store_full_monitor(hwnd, fit.full_monitor);
     }
 }
 
@@ -25534,6 +25669,7 @@ fn refit_borderless(hwnd: HWND) {
             w.topmost = fit.topmost;
             w.letterboxed = fit.letterboxed;
             w.monitor = fit.monitor;
+            store_full_monitor(hwnd, fit.full_monitor);
         }
     }
 }
@@ -25542,6 +25678,7 @@ fn refit_borderless(hwnd: HWND) {
 struct Fit {
     topmost: bool,
     letterboxed: bool,
+    full_monitor: bool,
     monitor: isize,
 }
 
@@ -25581,12 +25718,25 @@ fn fit_borderless(hwnd: HWND) -> Option<Fit> {
         let mh = m.bottom - m.top;
         let packed = SWAPCHAIN_SIZE.load(Ordering::Acquire);
         let (sw, sh) = ((packed >> 32) as u32, packed as u32);
+        let fitted @ (x, y, w, h) = fit_aspect(mw, mh, sw, sh);
+        let window_fit = std::env::var("LARP_BORDERLESS_FIT").is_ok_and(|v| v.trim().eq_ignore_ascii_case("window"));
         // Under Wine, winex11 makes a window full-screen only if it covers its
         // whole monitor; a smaller window over a second one is not that.
-        let (ox, oy, fit_w, fit_h) = if wine || env_on("LARP_BORDERLESS_STRETCH") {
+        let stretch = wine || env_on("LARP_BORDERLESS_STRETCH");
+        // Full-monitor letterbox: the window covers the monitor and the swap chain's buffer is its
+        // client area, the picture drawn centred in it (`planes`). Not while frame generation needs
+        // the picture to fill the buffer, and only where the picture's aspect differs from the monitor.
+        let full_monitor = !stretch
+            && !window_fit
+            && !FRAME_GENERATION_FALLBACK.load(Ordering::Acquire)
+            && !crate::dlssfg::needs_window_fit()
+            && (w, h) != (mw, mh);
+        // A full-monitor window has no bars to keep the taskbar's row: it is never one pixel short.
+        let short = short && !full_monitor;
+        let (ox, oy, fit_w, fit_h) = if stretch || full_monitor {
             (0, 0, mw, mh)
         } else {
-            fit_aspect(mw, mh, sw, sh)
+            fitted
         };
         let letterboxed = fit_w < mw || fit_h < mh;
         let borderless_h = if !letterboxed && short {
@@ -25637,6 +25787,11 @@ fn fit_borderless(hwnd: HWND) -> Option<Fit> {
         } else {
             hide_backdrop();
         }
+        if full_monitor {
+            tracing::info!(
+                "display mode: borderless full-monitor, output {mw}x{mh}, picture {sw}x{sh} at {x},{y} size {w}x{h}"
+            );
+        }
         tracing::info!(
             left = m.left + ox,
             top = m.top + oy,
@@ -25650,6 +25805,7 @@ fn fit_borderless(hwnd: HWND) -> Option<Fit> {
         Some(Fit {
             topmost,
             letterboxed,
+            full_monitor,
             monitor: handle.0 as isize,
         })
     }
@@ -27057,8 +27213,32 @@ mod prelude_sends_tests {
 mod borderless_tests {
     use super::{
         ASKED_BORDERLESS, ASKED_WINDOWED, Borderless, PerMonitorDpiAwareness, fit_aspect,
-        startup_borderless,
+        refit_needed, startup_borderless, uv_in,
     };
+
+    #[test]
+    fn mouse_points_map_to_the_picture_and_clamp_in_the_bars() {
+        // A 2560x1440 picture on a 3440x1440 monitor.
+        let bounds = [440, 0, 3000, 1440];
+        for (point, uv) in [
+            ([440, 720], [0.0, 0.5]),
+            ([1720, 720], [0.5, 0.5]),
+            ([3000, 0], [1.0, 0.0]),
+            ([100, 720], [0.0, 0.5]),
+            ([3400, 1440], [1.0, 1.0]),
+        ] {
+            assert_eq!(uv_in(point, bounds), uv);
+        }
+    }
+
+    #[test]
+    fn refits_for_the_first_picture_and_another_aspect_only() {
+        let size = |w: u64, h: u64| (w << 32) | h;
+        assert!(refit_needed(0, size(2560, 1440)));
+        assert!(!refit_needed(size(2560, 1440), size(2560, 1440)));
+        assert!(!refit_needed(size(2560, 1440), size(1920, 1080)));
+        assert!(refit_needed(size(2560, 1440), size(1920, 1200)));
+    }
 
     #[cfg(windows)]
     #[test]

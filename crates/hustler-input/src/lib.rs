@@ -55,12 +55,20 @@ pub struct Host {
     /// Pads, keys and mouse are kept from the game: a panel of ours has them. Nothing else may ever do that, no test either: whoever sits there can
     /// always take over. Asked once a frame and for every message.
     pub held_out: fn() -> bool,
+    /// Where the game's picture lies in the window's own area, `[width, height]` large: left, top, right, bottom. Beside it may be black bars.
+    pub picture: fn([u32; 2]) -> [i32; 4],
 }
 
 static HOST: OnceLock<Host> = OnceLock::new();
 
 fn held_out() -> bool {
     HOST.get().is_some_and(|host| (host.held_out)())
+}
+
+/// Where the picture lies in the window's own area; all of it if nobody knows.
+fn picture_in(client: [i32; 2]) -> [i32; 4] {
+    let client = client.map(|n| n.max(0));
+    HOST.get().map_or([0, 0, client[0], client[1]], |host| (host.picture)(client.map(|n| n as u32)))
 }
 
 /// The number of the frame being made, and whether the world has been drawn.

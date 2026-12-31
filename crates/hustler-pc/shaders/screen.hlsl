@@ -12,7 +12,8 @@
 cbuffer C : register(b0) {
     uint under, over, what;
     float white;
-    float2 size;
+    // How large the picture is shown, and where in the window's buffer it begins. Beside it lie black bars.
+    float2 size, corner_at;
     // How much of the picture's yellow cast is taken out, nought to one.
     float corrected;
     // How much of its fine detail is brought out, nought to one.
@@ -63,9 +64,8 @@ float3 less_yellow(float3 c, bool bright) {
 
 // AMD's RCAS (FidelityFX, MIT), as the older program has it (larp-gpu/src/sharpen.rs): each texel moves away from its four neighbours, as far as none of them is
 // passed, and less where a single one stands out, which is noise.
-float3 clearer(Texture2D<float4> picture, int2 at, float3 e) {
-    int2 last = int2(size) - 1;
-    #define NEAR(x, y) saturate(picture.Load(int3(clamp(at + int2(x, y), 0, last), 0)).rgb)
+float3 clearer(Texture2D<float4> picture, float2 at, float3 e) {
+    #define NEAR(x, y) saturate(picture.SampleLevel(stretch, (at + float2(x, y)) / size, 0.0).rgb)
     float3 b = NEAR(0, -1), d = NEAR(-1, 0), f = NEAR(1, 0), h = NEAR(0, 1);
     #undef NEAR
     const float3 weights = float3(0.25, 0.5, 0.25);
@@ -83,12 +83,14 @@ float3 clearer(Texture2D<float4> picture, int2 at, float3 e) {
 }
 
 float4 texel(float4 at : SV_Position) : SV_Target {
-    at.x -= float(what >> 8);
-    if (at.x < 0 || at.x >= size.x) return float4(0,0,0,1);
+    at.xy -= corner_at;
+    if (any(at.xy < 0.0) || any(at.xy >= size))
+        return float4(0.0, 0.0, 0.0, 1.0);
     Texture2D<float4> picture = ResourceDescriptorHeap[under];
-    float4 c = float4(picture.Load(int3(at.xy, 0)).rgb, 1.0);
+    // (Shown as large as it is, that is each texel by itself.)
+    float4 c = float4(picture.SampleLevel(stretch, at.xy / size, 0.0).rgb, 1.0);
     if (sharpened > 0.0)
-        c.rgb = clearer(picture, int2(at.xy), saturate(c.rgb));
+        c.rgb = clearer(picture, at.xy, saturate(c.rgb));
     if (corrected > 0.0)
         c.rgb = less_yellow(saturate(c.rgb), white > 0.0 && !(what & UNDER_IS_PLAIN));
     if (what & UNDER_IS_PLAIN)

@@ -10,7 +10,7 @@
 //! The window is the engine's own ([`crate::system`] makes it); [`frames`] counts what it shows, and [`pictures`] of it are for whoever asks.
 use std::collections::BTreeMap;
 use std::mem::ManuallyDrop;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -66,8 +66,9 @@ static CORRECTED: AtomicU32 = AtomicU32::new(0);
 static SHARPENED: AtomicU32 = AtomicU32::new(NOBODY);
 /// Nobody said (no number has these bits).
 const NOBODY: u32 = u32::MAX;
-/// Where the picture lies in the window's buffer: the buffer's width, and the picture's.
-static LIES: AtomicU64 = AtomicU64::new(0);
+/// The size of the game's picture, and nought while it fills the window (each as width and height in one word).
+static PICTURE: AtomicU64 = AtomicU64::new(0);
+static BARS: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn correct(part: f32) {
     CORRECTED.store(part.clamp(0.0, 1.0).to_bits(), Relaxed);
@@ -88,13 +89,57 @@ fn sharpened() -> u32 {
     }
 }
 
-/// See [`super::place_in_picture`]. (Windows stretches the buffer over the window, so parts of one are parts of the other.)
+/// Where a picture lies in a window of another shape, and how large it is shown: as large as it can be without another shape, in the middle. Bars of a
+/// hundredth of a side or less are left out, and it fills the window. (VODKA's `fit_aspect`, `larp-gpu/src/host.rs`.)
+pub(super) fn area(picture: [u32; 2], window: [u32; 2]) -> ([u32; 2], [u32; 2]) {
+    let ([pw, ph], [ww, wh]) = (picture.map(u64::from), window.map(u64::from));
+    if pw == 0 || ph == 0 || ww == 0 || wh == 0 {
+        return ([0; 2], window);
+    }
+    let (wide, high) = (ww * ph, wh * pw);
+    if wide < high {
+        let h = (wide + pw / 2) / pw;
+        if (wh - h) * 100 > wh {
+            return ([0, ((wh - h) / 2) as u32], [window[0], h as u32]);
+        }
+    } else if wide > high {
+        let w = (high + ph / 2) / ph;
+        if (ww - w) * 100 > ww {
+            return ([((ww - w) / 2) as u32, 0], [w as u32, window[1]]);
+        }
+    }
+    ([0; 2], window)
+}
+
+/// A picture is shown in an output of this size: with bars, if that is another.
+fn lies(picture: [u32; 2], output: [u32; 2]) {
+    PICTURE.store(u64::from(picture[0]) << 32 | u64::from(picture[1]), Relaxed);
+    BARS.store(output != picture, Relaxed);
+}
+
+/// The picture's place in the window's own area, `client` large: left, top, right, bottom. All of it if there are no bars.
+pub(super) fn bounds(client: [u32; 2]) -> [i32; 4] {
+    let packed = PICTURE.load(Relaxed);
+    let picture = if BARS.load(Relaxed) { [(packed >> 32) as u32, packed as u32] } else { client };
+    let ([x, y], [w, h]) = area(picture, client);
+    [x, y, x + w, y + h].map(|n| n as i32)
+}
+
+/// The size of the game's picture, as it was shown last.
+pub(super) fn picture() -> [u32; 2] {
+    let packed = PICTURE.load(Relaxed);
+    [(packed >> 32) as u32, packed as u32]
+}
+
+/// Black bars keep the picture's shape, unless the player wants it stretched over the monitor.
+fn keeps_shape() -> bool {
+    static KEEPS: OnceLock<bool> = OnceLock::new();
+    *KEEPS.get_or_init(|| !on("LARP_BORDERLESS_STRETCH") && !std::env::var("LARP_PC_PILLARBOX").is_ok_and(|v| v.trim() == "0"))
+}
+
+/// See [`super::place_in_window`].
 pub(super) fn place(at: [i32; 2], client: [i32; 2]) -> [f32; 2] {
-    let lies = LIES.load(Relaxed);
-    let (buffer, picture) = ((lies >> 32) as f32, lies as u32 as f32);
-    let [x, y] = [0, 1].map(|i| at[i] as f32 / client[i].max(1) as f32);
-    let x = if picture > 0.0 { (x * buffer - (buffer - picture) / 2.0) / picture } else { x };
-    [x, y].map(|part| part.clamp(0.0, 1.0))
+    [0, 1].map(|i| (at[i] as f32 / client[i].max(1) as f32).clamp(0.0, 1.0))
 }
 
 /// Somebody who wants to have what the window shows.
@@ -122,9 +167,9 @@ pub(crate) struct Screen(Mutex<State>, Condvar);
 struct Look {
     under: (ID3D12Resource, DXGI_FORMAT, bool),
     over: Option<(ID3D12Resource, DXGI_FORMAT, bool)>,
-    size: [u32; 2],
+    /// Of the window's buffer, and where in it the picture lies and how large.
     output: [u32; 2],
-    pad: u32,
+    area: ([u32; 2], [u32; 2]),
     format: DXGI_FORMAT,
 }
 
@@ -317,21 +362,20 @@ impl State {
         // (More than one over the picture never comes.)
         let over = planes.iter().enumerate().find(|&(i, _)| i != under).map(|(_, p)| texture(p).map(|(t, f)| (t, f, p.colours == BRIGHT))).transpose()?;
         let size = [picture.title.width as u32, picture.title.height];
-        static BARS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let bars = *BARS.get_or_init(|| on("LARP_PC_PILLARBOX"));
+        let output_for = |size| output_size(size, window::full_size().filter(|_| keeps_shape()));
         let window = match &self.chain {
             Some(chain) => chain.window,
             None => {
                 let window = (self.window)(size).ok_or("there is no window")?;
                 let queue = self.own.as_ref().map_or(&self.queue, |(queue, _)| queue);
-                self.chain = Some(Chain::new(&self.device, queue, window, if bars { output_size(size, window::full_size()) } else { size }, format)?);
+                self.chain = Some(Chain::new(&self.device, queue, window, output_for(size), format)?);
                 window
             }
         };
         if between::amds() != self.own.is_some() {
             self.another_queue()?;
             let queue = self.own.as_ref().map_or(&self.queue, |(queue, _)| queue);
-            self.chain = Some(Chain::new(&self.device, queue, window, if bars { output_size(size, window::full_size()) } else { size }, format)?);
+            self.chain = Some(Chain::new(&self.device, queue, window, output_for(size), format)?);
         }
         if !window::lives(window) {
             self.lost = true;
@@ -339,9 +383,8 @@ impl State {
             return Ok(());
         }
         let chain = self.chain.as_mut().ok_or("there is no window")?;
-        let output = if bars { output_size(size, window::full_size()) } else { size };
-        let pad = (output[0] - size[0]) / 2;
-        LIES.store(u64::from(output[0]) << 32 | u64::from(size[0]), Relaxed);
+        let output = output_for(size);
+        lies(size, output);
         if (chain.size, chain.format) != (output, format) {
             // (Those that wait are of the size before.)
             self.pairs.all.clear();
@@ -356,9 +399,8 @@ impl State {
         let look = Look {
             under: (picture.resource.clone(), format, planes[under].colours == BRIGHT),
             over: over.as_ref().map(|(t, f, bright)| (t.resource.clone(), *f, *bright)),
-            size,
             output,
-            pad,
+            area: area(size, output),
             format,
         };
         let since = self.step.comes(Instant::now(), self.held);
@@ -498,13 +540,15 @@ impl State {
         // SAFETY: a plain query.
         let turn = unsafe { chain.swap.GetCurrentBackBufferIndex() } as usize;
         let (buffer, view) = &chain.targets[turn];
-        let panes = (self.over)(look.size);
+        // (They lie over the window, its bars included.)
+        let panes = (self.over)(look.output);
         let by_xess = hustler_upscale::xess_chain::has_the_window();
         // SAFETY: an open list of ours; the buffer, the pictures (kept with the list) and the panels' sheets live until it has run.
         let read = unsafe {
             if by_xess {
                 let plain: ID3D12GraphicsCommandList = list.cast().map_err(err("a list for Intel's library"))?;
-                let held = hustler_upscale::xess_chain::tag(&plain, &look.under.0, D3D12_RESOURCE_STATE_COMMON, look.size);
+                let (at, size) = look.area;
+                let held = hustler_upscale::xess_chain::tag(&plain, &look.under.0, D3D12_RESOURCE_STATE_COMMON, at, size, size == look.output);
                 flight.others.extend(held.map(|h| Box::new(h) as Box<dyn std::any::Any + Send>));
             }
             barrier(&list, buffer, Use::Shown, Use::Target);
@@ -515,16 +559,16 @@ impl State {
                 over: over.as_ref().map(|(t, f, bright)| Part { texture: t, format: *f, bright: *bright }),
                 white: chain.white,
             };
-            self.pass.draw(&self.device, &list, n as u32, *view, look.output, look.pad, look.format, &laid)?;
+            self.pass.draw(&self.device, &list, n as u32, *view, look.output, look.area, look.format, &laid)?;
             let mut glasses = 0;
             for pane in &panes {
                 let sheet = Sheet::of(&mut self.sheets, &self.device, pane, air.fence.GetCompletedValue());
-                let glass = pane.glass.filter(|_| glasses < GLASSES && viceh_glass::over(pane.at, pane.size, ([0; 2], look.size)));
+                let glass = pane.glass.filter(|_| glasses < GLASSES && viceh_glass::over(pane.at, pane.size, look.area));
                 let through = match glass {
                     Some(glass) => {
                         glasses += 1;
                         barrier(&list, buffer, Use::Target, Use::CopiedFrom);
-                        let seen = self.pass.behind(&self.device, &list, (n as u32, glasses - 1), (buffer, look.format, look.output), (pane, look.pad, &glass), &mut flight.others);
+                        let seen = self.pass.behind(&self.device, &list, (n as u32, glasses - 1), (buffer, look.format, look.output), (pane, &glass), &mut flight.others);
                         barrier(&list, buffer, Use::CopiedFrom, Use::Target);
                         self.pass.onto(&list, *view, look.output);
                         // (Without what lies behind it the panel is shown as it is.)
@@ -536,7 +580,7 @@ impl State {
                     None => None,
                 };
                 let through = through.as_ref().zip(glass.as_ref());
-                let laid = sheet.and_then(|at| self.pass.lay(&self.device, &list, look.format, pane, at, look.pad, chain.white, through));
+                let laid = sheet.and_then(|at| self.pass.lay(&self.device, &list, look.format, pane, at, chain.white, through));
                 // (The picture is shown without it, then.)
                 if let Err(why) = laid {
                     note(&mut self.whys, format!("a panel: {why}"));
@@ -958,37 +1002,39 @@ impl Chain {
     }
 }
 
-fn output_size(image: [u32; 2], monitor: Option<[u32; 2]>) -> [u32; 2] {
-    match monitor {
-        Some([w, h]) if h == image[1] && w > image[0] && w <= 16384 && (w - image[0]) % 2 == 0 => {
-            [w, h]
-        }
-        _ => image,
+/// The size of the window's buffer: the monitor's, if the picture has another shape and the window covers it.
+fn output_size(picture: [u32; 2], monitor: Option<[u32; 2]>) -> [u32; 2] {
+    monitor.filter(|&m| area(picture, m).1 != m).unwrap_or(picture)
+}
+
+#[test]
+fn a_picture_keeps_its_shape_in_the_middle_of_the_window() {
+    for (picture, window, wants) in [
+        ([2560, 1440], [3440, 1440], ([440, 0], [2560, 1440])),
+        ([1280, 720], [3440, 1440], ([440, 0], [2560, 1440])),
+        ([1920, 1200], [2560, 1440], ([128, 0], [2304, 1440])),
+        ([2560, 1440], [2560, 1600], ([0, 80], [2560, 1440])),
+        // Bars so small that nobody sees the difference.
+        ([2560, 1440], [2560, 1450], ([0, 0], [2560, 1450])),
+        ([1280, 720], [2560, 1440], ([0, 0], [2560, 1440])),
+    ] {
+        assert_eq!(area(picture, window), wants);
     }
+    assert_eq!(output_size([2560, 1440], Some([3440, 1440])), [3440, 1440]);
+    assert_eq!(output_size([2560, 1440], Some([5120, 2880])), [2560, 1440], "Windows makes it larger");
+    assert_eq!(output_size([2560, 1440], None), [2560, 1440]);
 }
 
 #[test]
-fn pillarbox_1440p() {
-    let image = [2560, 1440];
-    let out = output_size(image, Some([3440, 1440]));
-    assert_eq!(out, [3440, 1440]);
-    assert_eq!((out[0] - image[0]) / 2, 440);
-    assert_eq!(output_size(image, None), image);
-    assert_eq!(output_size(image, Some(image)), image);
-}
-
-#[test]
-fn a_place_of_the_window_is_one_of_the_picture() {
-    LIES.store(3440 << 32 | 2560, Relaxed);
-    let client = [3440, 1440];
-    assert_eq!(place([440, 0], client), [0.0, 0.0]);
-    assert_eq!(place([1720, 720], client), [0.5, 0.5]);
-    assert_eq!(place([3000, 1440], client), [1.0, 1.0]);
-    assert_eq!(place([10, 700], client)[0], 0.0, "on the black bar");
-    // A window half as large shows the same.
-    assert_eq!(place([860, 360], [1720, 720]), [0.5, 0.5]);
-    LIES.store(2560 << 32 | 2560, Relaxed);
-    assert_eq!(place([640, 360], [1280, 720]), [0.5, 0.5]);
+fn the_mouse_finds_the_picture_between_the_bars() {
+    lies([2560, 1440], [3440, 1440]);
+    assert_eq!(bounds([3440, 1440]), [440, 0, 3000, 1440]);
+    assert_eq!(bounds([1720, 720]), [220, 0, 1500, 720]);
+    lies([2560, 1440], [2560, 1440]);
+    assert_eq!(bounds([3440, 1440]), [0, 0, 3440, 1440], "it is stretched over the window");
+    // Panels lie over the window, and so do their places.
+    assert_eq!(place([1720, 720], [3440, 1440]), [0.5, 0.5]);
+    assert_eq!(place([-5, 9999], [3440, 1440]), [0.0, 1.0]);
 }
 
 fn on(name: &str) -> bool {
@@ -1019,7 +1065,6 @@ struct Part<'a> {
 
 /// What the window is to show.
 struct Laid<'a> {
-    /// As large as the window's buffer.
     under: Part<'a>,
     over: Option<Part<'a>>,
     /// On a screen in HDR: how bright white is that nobody made for it (nits). 0: the screen is none.
@@ -1156,7 +1201,7 @@ impl Pass {
         list: &ID3D12GraphicsCommandList7,
         (n, which): (u32, u32),
         buffer: (&ID3D12Resource, DXGI_FORMAT, [u32; 2]),
-        (pane, pad, glass): (&Pane, u32, &larp_overlay::Glass),
+        (pane, glass): (&Pane, &larp_overlay::Glass),
         old: &mut Vec<Box<dyn std::any::Any + Send>>,
     ) -> Result<Option<Through>, String> {
         let steps = Steps {
@@ -1166,7 +1211,7 @@ impl Pass {
         let turn = IN_THE_AIR as u32;
         let first = 2 * turn + (n % turn * GLASSES + which) * viceh_glass::VIEWS;
         // SAFETY: the caller's; the views are this list's and this panel's alone.
-        unsafe { self.behind.take(device, list, &steps, buffer, ([pane.at[0] + pad, pane.at[1]], pane.size, glass), (&self.views, first), old) }
+        unsafe { self.behind.take(device, list, &steps, buffer, (pane.at, pane.size, glass), (&self.views, first), old) }
     }
 
     /// What is drawn next goes into the window's buffer again.
@@ -1194,13 +1239,11 @@ impl Pass {
         format: DXGI_FORMAT,
         pane: &Pane,
         sheet: u64,
-        pad: u32,
         white: f32,
         through: Option<(&Through, &larp_overlay::Glass)>,
     ) -> Result<(), String> {
         let pipeline = self.pipeline(device, format, if through.is_some() { Draws::Glass } else { Draws::Panel })?;
         let ([x, y], [width, height]) = (pane.at, pane.size);
-        let x = x + pad;
         let mut constants = vec![x, y, width, height, white.to_bits()];
         if let Some((through, glass)) = through {
             let [fx, fy] = through.from.map(|n| n as f32);
@@ -1221,7 +1264,7 @@ impl Pass {
         Ok(())
     }
 
-    /// Draws it into `target`, a buffer of `size` and `format`. `n`: the list's place.
+    /// Draws it into `target`, a buffer of `size` and `format`: the picture from `begins` on, `shown` large, and black beside it. `n`: the list's place.
     ///
     /// # Safety
     /// An open list; the pictures lie as the renderer leaves them (`layouts.rs`), and live until it has run.
@@ -1233,7 +1276,7 @@ impl Pass {
         n: u32,
         target: D3D12_CPU_DESCRIPTOR_HANDLE,
         size: [u32; 2],
-        pad: u32,
+        (begins, shown): ([u32; 2], [u32; 2]),
         format: DXGI_FORMAT,
         laid: &Laid,
     ) -> Result<(), String> {
@@ -1265,7 +1308,8 @@ impl Pass {
             if let Some(over) = &laid.over {
                 what |= COVERED | if bright && !over.bright { OVER_IS_PLAIN } else { 0 };
             }
-            let constants = [slot, slot + 1, what | (pad << 8), laid.white.to_bits(), ((size[0] - 2 * pad) as f32).to_bits(), (size[1] as f32).to_bits(), CORRECTED.load(Relaxed), sharpened()];
+            let [w, h, x, y] = [shown[0], shown[1], begins[0], begins[1]].map(|n| (n as f32).to_bits());
+            let constants = [slot, slot + 1, what, laid.white.to_bits(), w, h, x, y, CORRECTED.load(Relaxed), sharpened()];
             list.SetDescriptorHeaps(&[Some(self.views.clone())]);
             list.SetGraphicsRootSignature(&self.signature);
             list.SetPipelineState(&pipeline);
