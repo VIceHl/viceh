@@ -1,0 +1,9 @@
+[package]
+name = "checker"
+version = "0.0.0"
+edition = "2024"
+[workspace]
+[dependencies]
+blake3 = "1.8.7"
+tracing = "0.1.44"
+windows = { version = "0.62.2", features = ["Win32_Foundation","Win32_Graphics_Direct3D","Win32_Graphics_Direct3D12","Win32_Graphics_Dxgi","Win32_Graphics_Dxgi_Common","Win32_Security","Win32_System_Memory","Win32_System_Threading"] }
