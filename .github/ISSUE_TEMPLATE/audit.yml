@@ -1,0 +1,31 @@
+name: Audit
+description: You read the code, above all the large pages helper, and want to say what you found.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        <img src="https://git.gtahub.st/VIceH/viceh/raw/branch/main/docs/images/viceh.svg" width="48" height="48" alt="VIceH">
+
+        That you found nothing malicious is a useful result too. If a weakness could be used against players, leave the details out and ask here for a private way to send them.
+
+  - type: input
+    id: commit
+    attributes:
+      label: Commit you read
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Which files, and how
+      placeholder: apps/pages/src/main.rs and scripts/viceh-lpages.ps1, by reading
+    validations:
+      required: true
+
+  - type: textarea
+    id: result
+    attributes:
+      label: What you found
+    validations:
+      required: true

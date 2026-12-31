@@ -1,0 +1,111 @@
+name: Bug or crash
+description: Something broke, crashed, looks wrong or runs badly.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        <img src="https://git.gtahub.st/VIceH/viceh/raw/branch/main/docs/images/viceh.svg" width="48" height="48" alt="VIceH">
+
+        Look through the [known issues](https://git.gtahub.st/VIceH/viceh/src/branch/main/docs/known-issues.md) and the open issues first. Problems with the vodka-continued renderer belong in its own tracker.
+
+        Nobody of this project asks you to run a command from a comment or to open a file attached to one. Do not do it, whoever writes it.
+
+  - type: input
+    id: version
+    attributes:
+      label: VIceH version
+      description: It stands at the lower left of the launcher. For your own build, give the build ID.
+      placeholder: 0.9.2-vh.1-rc1
+    validations:
+      required: true
+
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card, video memory and driver version
+      placeholder: Radeon RX 9060 XT 16 GB, 26.12.1
+    validations:
+      required: true
+
+  - type: input
+    id: cpu-ram
+    attributes:
+      label: Processor and memory
+      placeholder: Ryzen 5 5500X3D, 32 GB
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 25H2
+    validations:
+      required: true
+
+  - type: input
+    id: settings
+    attributes:
+      label: Resolution, graphics preset, upscaler and frame generation
+      placeholder: 2560x1440, Console, FSR Quality, frame generation off
+    validations:
+      required: true
+
+  - type: input
+    id: extras
+    attributes:
+      label: Mods and large pages
+      description: Which mods were loaded, and whether large pages were on. Try once without them.
+      placeholder: none, off
+
+  - type: dropdown
+    id: when
+    attributes:
+      label: When does it happen?
+      options:
+        - In the launcher
+        - Preparing
+        - Starting, before the first picture
+        - While playing
+        - In a cutscene
+        - When closing
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you expected, what happened instead, and the exact message. A picture or a short video helps.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      placeholder: |
+        1. Start from the menu with a saved game
+        2. Drive along the coast road at night
+        3. It stops after about ten minutes
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        `launcher.log` from **System → Open Logs Folder** in the launcher, and `crashes.log` from the data folder if the game crashed, both from the same run.
+        Remove your user name and personal paths first. Never attach saves, game files, `render.pack` or crash dumps.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: This is the latest version of VIceH.
+          required: true

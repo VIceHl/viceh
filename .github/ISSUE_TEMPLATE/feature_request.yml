@@ -1,0 +1,22 @@
+name: Feature request
+description: An idea or improvement for VIceH.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        <img src="https://git.gtahub.st/VIceH/viceh/raw/branch/main/docs/images/viceh.svg" width="48" height="48" alt="VIceH">
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: What it should do, and why it would help you.
+    validations:
+      required: true
+  - type: textarea
+    id: links
+    attributes:
+      label: Links
+      description: Another project that already does it, if any.
+    validations:
+      required: false
