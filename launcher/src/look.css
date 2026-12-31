@@ -1,0 +1,156 @@
+/* The parts of a design (look.ts). Without a mark on the page all of it is as redesign.css has it. */
+
+/* Nothing leans. */
+:root[data-upright] {
+  --sk: 0deg;
+  --us: 0deg;
+}
+:root[data-upright] :is(.brand b, .nv, .look span, #topbar-launch, .top .rail-link-text strong) {
+  font-style: normal;
+  font-stretch: 106%;
+  font-weight: 750;
+  text-transform: none;
+}
+:root[data-upright] #topbar-launch {
+  font-stretch: 116%;
+  font-weight: 850;
+  text-transform: uppercase;
+}
+
+/* Rounder. */
+:root[data-round] :is(.btn, .picker, .select-native, .dropdown-trigger, .input, .tabs .pf, .tabs .search-wrap .input, .fact-mark, #launch-more, #topbar-launch, .slab, .nv, .top .rail-link) {
+  border-radius: 12px;
+}
+:root[data-round] :is(#topbar-launch, #launch-more, .looks .look) {
+  border-radius: 16px;
+}
+:root[data-round] :is(#row-console .seg-btn, #row-theme .theme-chip) {
+  border-radius: 10px;
+}
+:root[data-round] :is(dialog, .card, .action-menu, .dropdown-menu, #settings-profile-bar:popover-open, .notice) {
+  border-radius: 18px;
+}
+:root[data-round] .setting-row {
+  border-radius: 14px;
+}
+
+/* The accent is a tint and a line; the Play button and the main one of a dialog stay full. */
+:root[data-calm] {
+  --slab: var(--accent);
+  --tint: color-mix(in srgb, var(--accent) 20%, var(--bg-elevated));
+  --tint-line: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
+}
+:root[data-calm] :is(.slab, .looks .look[aria-checked='true'], .looks button.look[aria-checked='true']:hover:enabled, #row-console .seg-btn[aria-checked='true']) {
+  background: var(--tint);
+  box-shadow: var(--tint-line);
+  color: var(--fg);
+}
+:root[data-calm] .nv[aria-selected='true'] {
+  color: var(--fg);
+}
+
+/* The pages stand at the side. */
+:root[data-rail] {
+  --rail: 216px;
+}
+:root[data-rail] .app-frame {
+  padding-inline-start: var(--rail);
+}
+:root[data-rail] .app-frame .titlebar {
+  inset-inline-start: var(--rail);
+}
+:root[data-rail] .top {
+  position: absolute;
+  z-index: 3;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--rail);
+  height: auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 26px 12px 16px;
+  background: var(--bg-elevated);
+  border-inline-end: 1px solid var(--border);
+}
+:root[data-rail] .top .brand {
+  margin: 0 0 26px;
+  padding-inline: 12px;
+}
+:root[data-rail] .top .nav {
+  height: auto;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px;
+  overflow: visible;
+}
+:root[data-rail] .top .slab {
+  display: none;
+}
+:root[data-rail] .top .nv {
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font: 650 16px/1 var(--font-sans);
+  text-transform: none;
+  transform: skewX(var(--sk));
+}
+:root[data-rail][data-round] .top .nv {
+  border-radius: 12px;
+}
+:root[data-rail] .top .nv:hover {
+  background: var(--surface);
+}
+:root[data-rail] .top .nv[aria-selected='true'] {
+  background: var(--accent);
+}
+:root[data-rail][data-calm] .top .nv[aria-selected='true'] {
+  background: var(--tint);
+  box-shadow: var(--tint-line);
+}
+:root[data-rail] .nv .badge {
+  inset: auto 10px auto auto;
+}
+:root[data-rail]:dir(rtl) .nv .badge {
+  inset: auto auto auto 10px;
+}
+:root[data-rail] .top .rail-links {
+  flex-direction: column;
+  align-items: stretch;
+}
+:root[data-rail] .top .rail-link {
+  width: auto;
+  justify-content: flex-start;
+}
+:root[data-rail] .tabs {
+  margin-top: 28px;
+}
+:root[data-rail] .canvas {
+  scroll-padding-top: 28px;
+}
+:root[data-rail] .tabs[hidden] + .canvas {
+  margin-top: 28px;
+}
+@media (max-width: 1240px) {
+  :root[data-rail] {
+    --rail: 184px;
+  }
+}
+@media (max-width: 1100px) {
+  :root[data-rail] {
+    --rail: 156px;
+  }
+  :root[data-rail] .tab-track {
+    gap: 14px;
+  }
+  :root[data-rail] .tab {
+    font-size: 14px;
+  }
+  :root[data-rail] .tabs .search-wrap {
+    width: 116px;
+  }
+  :root[data-rail] .tabs .pf {
+    max-width: 104px;
+    min-width: 0;
+  }
+}
