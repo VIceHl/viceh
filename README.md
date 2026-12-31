@@ -18,7 +18,7 @@
 
 <!-- state -->
 > [!NOTE]
-> **This is `dev`, with the newest source, which can be broken.** To play, get the release candidate `0.9.2-vh.1-rc1` from the [releases](https://git.gtahub.st/VIceH/viceh/releases). It is tested on AMD RDNA 4 (RX 9060 XT 16 GB).
+> **`0.9.2-vh.1-rc1` is a release candidate.** Tested on AMD RDNA 4 (RX 9060 XT 16 GB). Get it from the [releases](https://git.gtahub.st/VIceH/viceh/releases). `dev` has the newest source, which can be broken.
 <!-- /state -->
 
 This repository has no game files, game code, saves or console SDK in it. The project has no connection with the game's developer or publisher.
